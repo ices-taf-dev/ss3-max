@@ -3,7 +3,7 @@
 # Before:
 # After:
 
-library(TAF)
+library(icesTAF)
 
 mkdir("model")
 

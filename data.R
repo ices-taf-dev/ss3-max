@@ -5,7 +5,7 @@
 #         natage_idx_b1plus.csv, natmort.csv, ntotal_idx_b1plus.csv,
 #         survey_depm.csv, survey_recruits.csv, wcatch.csv, wstock.csv (data)
 
-library(TAF)
+library(icesTAF)
 suppressMessages(library(r4ss))
 
 mkdir("data")
