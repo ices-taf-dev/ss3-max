@@ -1,0 +1,322 @@
+---
+title: "ss3diags2 diagnostics: single-model assessment"
+subtitle: "Stock Synthesis reference model and retrospective diagnostics"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    number_sections: true
+    theme: flatly
+    code_folding: show
+    self_contained: true
+---
+
+```{r setup, include = FALSE}
+# USER SETTINGS -------------------------------------------------------------
+retro_file <- "~/GitHub/Stock-Synthesis-course/Models/Benchmark_baseline_modified/retro5.Rdata"
+has_age_data <- FALSE       # FALSE = length only; TRUE = length and age
+composition_fleets <- NULL  # NULL = all fleets with composition data
+# composition_fleets <- c("TUR_East_TBB", "Survey_Aut")  # exact fleet names
+# ---------------------------------------------------------------------------
+
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", dpi = 90,
+                      fig.width = 9, fig.height = 5.5)
+```
+
+The report runs ss3diags2 diagnostics on a reference Stock Synthesis assessment and its retrospective peels. The saved RData file must contain `retroModels`, ordered with the reference run first and the retrospective peels following it. Fleet names and composition availability are read from the model. The fleet switch controls composition fit plots only; the remaining diagnostics retain all model data.
+
+```{r data}
+#remotes::install_github("Henning-Winker/ss3diags2")
+library(ss3diags2)
+library(ggplot2)
+load(retro_file)
+# r4ss::SSgetoutput() list of the reference run and retrospective peels
+model <- retroModels[[1]]
+ss3_fleets(model)
+```
+
+# Data
+
+```{r data-overview, fig.height = 4}
+catch <- ss3_catch(model)
+idx   <- ss3_indices(model)
+lfd   <- ss3_lencomp(model)                  # observed numbers at length by fleet and sex
+lfx   <- ss3_lencomp(model, what = "exp")    # expected
+ss3plot_data(catch = catch, indices = idx, lencomp = lfd)
+
+# Discover length fleets from the native composition object.
+length_fleets <- names(lfd)
+# r4ss stores marginal age compositions separately from conditional age-at-length.
+age_available <- isTRUE(has_age_data) && is.data.frame(model$agedbase) &&
+  nrow(model$agedbase) > 0L
+age_ids <- if (age_available) sort(unique(as.integer(as.character(model$agedbase$Fleet)))) else integer(0)
+age_fleets <- model$FleetNames[age_ids]
+
+if (is.null(composition_fleets)) {
+  len_plot_fleets <- length_fleets
+  age_plot_fleets <- age_ids
+} else {
+  unknown <- setdiff(composition_fleets, union(model$FleetNames, length_fleets))
+  if (length(unknown)) stop("Unknown fleet name(s): ", paste(unknown, collapse = ", "))
+  len_plot_fleets <- intersect(length_fleets, composition_fleets)
+  age_plot_fleets <- age_ids[age_fleets %in% composition_fleets]
+}
+stopifnot(all(len_plot_fleets %in% names(lfx)))
+length_fleets  # available length composition fleets
+len_plot_fleets  # selected length composition fleets
+if (has_age_data) age_fleets
+```
+
+```{r catch, fig.height = 4}
+ss3plot_catch(catch)
+```
+
+```{r nsamp, fig.height = 4}
+ss3plot_nsamp(lfd)
+```
+
+# Life history
+
+## Growth
+
+`ss3_lhpar()` returns the growth parameters by sex. For models using the Schnute/von Bertalanffy parameterization, `settle` describes settlement time and A1 and A2 are ages since settlement (SS3 `Real_Age`). Interpret the growth parameters and CV options according to the fitted model.
+
+```{r lhpar}
+lh <- ss3_lhpar(model)
+lh
+```
+
+The growth curves from the report (SS3 mean length and SD at the middle of each season) and from the FLPar:
+
+```{r growth, fig.height = 4.5}
+ss3plot_growth(model, lfd = lfd)
+ss3plot_growth(lh, maxage = model$accuage)
+```
+
+## Selectivity
+
+```{r sel, fig.height = 4}
+ss3plot_sel(ss3_sel(model))
+ss3plot_sel(ss3_sel(model, "age"))
+```
+
+## Stock and recruitment
+
+```{r sr, fig.height = 4}
+ss3plot_sr(model)
+ss3plot_sr(model, type = "devs")
+```
+
+# Model fits
+
+## Indices
+
+```{r idx-fit, fig.height = 4}
+ss3plot_indices(idx, fit = ss3_indices(model, what = "exp"))
+```
+
+## Length compositions
+
+The selected fleets are plotted using the native observed and expected length compositions. Pooled and mean-length fits are followed by annual fits for each fleet. A fleet with no length observations does not contribute a length plot.
+
+```{r len-pooled, fig.height = 4.5}
+if (length(len_plot_fleets)) {
+  ss3plot_comps(lfd[len_plot_fleets], fit = lfx[len_plot_fleets])
+} else {
+  cat("No length-composition fleets selected.\n")
+}
+```
+
+```{r len-annual, fig.height = 9, results = "asis"}
+for (fleet in len_plot_fleets) {
+  cat("\n\n### ", fleet, "\n\n", sep = "")
+  print(ss3plot_comps(lfd[fleet], fit = lfx[fleet], type = "annual"))
+  cat("\n\n")
+}
+```
+
+```{r len-mean, fig.height = 4.5}
+if (length(len_plot_fleets)) {
+  ss3plot_comps(lfd[len_plot_fleets], fit = lfx[len_plot_fleets], type = "mean")
+}
+```
+
+## Length compositions over time (ridges)
+
+Observed (filled) and expected (lines) length compositions by fleet and sex, with cohort tracks from the growth curves. Each selected fleet is shown for its full time series and for the final five assessment years where observations are available.
+
+```{r ridges, fig.height = 7, results = "asis"}
+for (fleet in len_plot_fleets) {
+  cat("\n\n### ", fleet, " — all years\n\n", sep = "")
+  print(ss3plot_ridges(lfd[fleet], fit = lfx[fleet], type = "both", lhpar = lh))
+  cat("\n\n")
+}
+```
+
+```{r ridges-last5, fig.height = 6, results = "asis"}
+ey <- model$endyr
+for (fleet in len_plot_fleets) {
+  cat("\n\n### ", fleet, " — last five assessment years\n\n", sep = "")
+  observed <- lfd[[fleet]]
+  # A year is usable if the native observed FLQuant has positive composition data.
+  observed_years <- as.integer(dimnames(observed)$year)[
+    apply(as.array(observed), 2, function(z) any(is.finite(z) & z > 0))
+  ]
+  years <- intersect((ey - 4):ey, observed_years)
+  if (length(years)) {
+    print(ss3plot_ridges(lfd[fleet], fit = lfx[fleet], type = "both", lhpar = lh,
+                         years = years, cohort_by = 1))
+  } else {
+    cat("No observed length compositions in the last five assessment years.\n")
+  }
+  cat("\n\n")
+}
+```
+
+`r if (has_age_data) "## Age compositions" else ""`
+
+```{r age-fits, fig.height = 8, results = "asis", eval = has_age_data}
+if (length(age_plot_fleets)) {
+  # Existing r4ss function: pooled and annual marginal age-composition fits.
+  r4ss::SSplotComps(model, kind = "AGE", subplots = c(21, 1),
+                   fleets = age_plot_fleets, plot = TRUE, print = FALSE,
+                   verbose = FALSE)
+} else {
+  cat("No marginal age-composition fleets selected or available.\n")
+}
+```
+
+## Sex ratio
+
+```{r sexratio, fig.height = 4, eval = FALSE}
+ss3plot_sexratio(lfd, fit = lfx)
+ss3plot_sexratio(lfd, fit = lfx, type = "year")
+```
+
+# Residual diagnostics
+
+## Runs tests
+
+```{r runs}
+ss3_runs(model)                    # indices
+ss3_runs(model, quant = "len")     # mean length
+if (age_available) ss3_runs(model, quant = "age")  # mean age
+```
+
+```{r runs-plot, fig.height = 4}
+ss3plot_runs(model)
+ss3plot_runs(model, quant = "len")
+if (age_available) print(ss3plot_runs(model, quant = "age"))
+```
+
+## Joint residuals
+
+```{r jres, fig.height = 4}
+ires <- ss3_iresid(model)
+ss3plot_jres(ires)
+```
+
+## OSA residuals of the length compositions
+
+```{r osa, fig.height = 6}
+r <- ss3_resid(model)
+ss3plot_resid(r, lhpar = lh, test = TRUE)
+```
+
+```{r osa-qq, fig.height = 4}
+ss3plot_resid(r, type = "qq")
+```
+
+## Francis (TA1.8) data weights
+
+```{r francis, fig.height = 4}
+fr <- ss3_francis(model)
+fr
+ss3plot_francis(fr)
+```
+
+# Retrospective analysis
+
+```{r retro, fig.height = 6}
+rt <- ss3_retro(retroModels)
+ss3_mohn(rt, c("SSB", "F", "B/Btgt", "F/Ftgt"))
+ss3plot_retro(rt, type = c("SSB", "F", "B/Btgt", "F/Ftgt"), ci = 0.95)
+```
+
+# Hindcast cross-validation
+
+```{r hindcast, fig.height = 4}
+hc <- ss3_hindcast(retroModels)
+hc$mase
+ss3plot_hcxval(hc, ncol=3)
+```
+
+```{r hindcast-len, fig.height = 4}
+hcl <- ss3_hindcast(retroModels, quant = "len")
+hcl$mase
+ss3plot_hcxval(hcl)
+```
+
+```{r hindcast-age, fig.height = 4, eval = age_available}
+hca <- ss3_hindcast(retroModels, quant = "age")
+hca$mase
+ss3plot_hcxval(hca)
+```
+
+# Stock status
+
+The reference points and fishing-mortality definition are taken from the fitted assessment. Interpret target-relative quantities as MSY ratios only when the corresponding model targets are MSY reference points.
+
+```{r stk}
+stk <- ss3stk(model, output = "iters", iters = 1000)
+stk@refpts
+```
+
+```{r trj, fig.height = 6}
+ss3plot_trj(stk)
+```
+
+```{r kobe, fig.height = 5, fig.width = 6.5}
+ss3plot_kobe(stk)
+```
+
+```{r summary, fig.height = 9, fig.width = 10}
+ss3plot(model, iters = 1000, lag = 1)
+```
+
+```{r production, fig.height = 4.5}
+ss3plot_production(ss3stk(model))
+```
+
+# Fishing mortality and fishing impact
+
+```{r fa, fig.height = 4}
+ss3plot_fa(ss3_fa(model))
+ss3plot_partialF(ss3_partialF(model))
+```
+
+```{r impact, fig.height = 4}
+imp <- ss3_impact(model)
+ss3plot_impact(imp)
+```
+
+The impact projection reproduces SS3 (SSB and dynamic B0):
+
+```{r impact-check}
+head(imp$check)
+tail(imp$check)
+```
+
+# FLR outputs
+
+```{r mvln, fig.height = 6}
+mv <- ss3mvln(model, mc = 1000)
+ss3plot_flqs(mv$flqs, worms = 5)
+```
+
+```{r flicc, eval=FALSE}
+inp <- ss2flicc(model)
+names(inp)
+```
