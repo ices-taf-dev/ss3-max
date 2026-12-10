@@ -1,7 +1,7 @@
 # Run analysis, write model results
 
 # Before: ss3 (boot/data)
-# After:  model.rda (model)
+# After:  jitters.rds, model.rds, retroModels.rds (model)
 
 library(icesTAF)
 suppressMessages(library(r4ss))
@@ -30,17 +30,17 @@ cp("boot/data/ss3", "model")
 
 # Run model
 path <- "model/ss3"
-model <- "sardine"
+modelname <- "sardine"
 run(path, show_in_console=TRUE)
 
 # Fit bias ramp
-out <- SS_output(path, forecast=FALSE)
-SS_fitbiasramp(out, newctl=file.path(path, paste0(model, "_new.ctl")),
-               oldctl=file.path(path, paste0(model, ".ctl")), plot=FALSE)
+model <- SS_output(path, forecast=FALSE)
+SS_fitbiasramp(model, newctl=file.path(path, paste0(modelname, "_new.ctl")),
+               oldctl=file.path(path, paste0(modelname, ".ctl")), plot=FALSE)
 
 # Modify starter to use new control
 starter <- SS_readstarter(file.path(path, "starter.ss"))
-starter$ctlfile <- paste0(model, "_new.ctl")
+starter$ctlfile <- paste0(modelname, "_new.ctl")
 SS_writestarter(starter, dir=path, overwrite=TRUE)
 
 # Rerun
@@ -51,14 +51,15 @@ Njitter <- 50
 mkdir(file.path(path, "jitter"))
 copy_SS_inputs(path, file.path(path, "jitter"))
 cp(file.path(path, exe), file.path(path, "jitter"))
-message("Running ", Njitter, " jitter models... ")
 jitters <- jitter(file.path(path, "jitter"), Njitter=Njitter,
                   jitter_fraction=0.1, extras="-nohess")
 
 # Run retro
 retro(path, show_in_console=TRUE, overwrite=FALSE, skipfinished=FALSE)
-retros <- file.path(path, "retrospectives", paste0("retro", 0:-5))
-retroSummary <- SSsummarize(SSgetoutput(dirvec=retros))
+retroDirs <- file.path(path, "retrospectives", paste0("retro", 0:-5))
+retroModels <- SSgetoutput(dirvec=retroDirs, modelnames=basename(retroDirs))
 
 # Save results
-save(out, retroSummary, jitters, file="model/model.rda")
+saveRDS(jitters, "model/jitters.rds")
+saveRDS(model, "model/model.rds")
+saveRDS(retroModels, "model/retroModels.rds")
