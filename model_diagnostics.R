@@ -1,31 +1,38 @@
-## ----setup, include = FALSE---------------------------------------------------------------
-# USER SETTINGS -------------------------------------------------------------
-retro_file <- "~/GitHub/Stock-Synthesis-course/Models/Benchmark_baseline_modified/retro5.Rdata"
+# Run model diagnostics, write results
+
+# Before: retroModels.rds (model)
+# After:
+
+library(icesTAF)
+suppressMessages(library(r4ss))
+library(ss3diags2)  # Henning-Winker/ss3diags2
+suppressMessages(library(ggplot2))
+
+# Script options
 has_age_data <- FALSE       # FALSE = length only; TRUE = length and age
 composition_fleets <- NULL  # NULL = all fleets with composition data
-# composition_fleets <- c("TUR_East_TBB", "Survey_Aut")  # exact fleet names
-# ---------------------------------------------------------------------------
+# composition_fleets <- c("TUR_East_TBB", "Survey_Aut")  # subset fleet names
 
-knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center", dpi = 90,
-                      fig.width = 9, fig.height = 5.5)
+# Read data
+retroModels <- readRDS("model/retroModels.rds")
 
-
-## ----data---------------------------------------------------------------------------------
-#remotes::install_github("Henning-Winker/ss3diags2")
-library(ss3diags2)
-library(ggplot2)
-load(retro_file)
-# r4ss::SSgetoutput() list of the reference run and retrospective peels
+# Extract base model
 model <- retroModels[[1]]
+
+# Examine data components
 ss3_fleets(model)
+has_length_data <- nrow(model$lendbase) > 0
 
-
-## ----data-overview, fig.height = 4--------------------------------------------------------
+# Extract data components
 catch <- ss3_catch(model)
 idx   <- ss3_indices(model)
-lfd   <- ss3_lencomp(model)                  # observed numbers at length by fleet and sex
-lfx   <- ss3_lencomp(model, what = "exp")    # expected
+lfd <- if(has_length_data) ss3_lencomp(model) else NULL  # obs numbers at length
+lfx <- if(has_length_data) ss3_lencomp(model, what = "exp")  else NULL  # exp
+
+# Plot data components
+taf.png("data")
 ss3plot_data(catch = catch, indices = idx, lencomp = lfd)
+dev.off()
 
 # Discover length fleets from the native composition object.
 length_fleets <- names(lfd)
