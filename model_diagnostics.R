@@ -9,7 +9,8 @@ library(ss3diags2)  # Henning-Winker/ss3diags2
 suppressMessages(library(ggplot2))
 
 # Script options
-has_age_data <- FALSE       # FALSE = length only; TRUE = length and age
+has_age_data <- TRUE
+has_len_data <- TRUE
 composition_fleets <- NULL  # NULL = all fleets with composition data
 # composition_fleets <- c("TUR_East_TBB", "Survey_Aut")  # subset fleet names
 
@@ -21,64 +22,82 @@ model <- retroModels[[1]]
 
 # Examine data components
 ss3_fleets(model)
-has_length_data <- nrow(model$lendbase) > 0
+age_available <- isTRUE(has_age_data) && is.data.frame(model$agedbase) &&
+  nrow(model$agedbase) > 0L
+len_available <- isTRUE(has_len_data) && is.data.frame(model$lendbase) &&
+  nrow(model$lendbase) > 0L
 
 # Extract data components
 catch <- ss3_catch(model)
 idx   <- ss3_indices(model)
-lfd <- if(has_length_data) ss3_lencomp(model) else NULL  # obs numbers at length
-lfx <- if(has_length_data) ss3_lencomp(model, what = "exp")  else NULL  # exp
+afd <- if (age_available) ss3_agecomp(model) else NULL  # obs numbers at age
+afx <- if (age_available) ss3_agecomp(model, what = "exp")  else NULL  # exp
+lfd <- if (len_available) ss3_lencomp(model) else NULL  # obs numbers at length
+lfx <- if (len_available) ss3_lencomp(model, what = "exp")  else NULL  # exp
 
-# Plot data components
-taf.png("data")
-ss3plot_data(catch = catch, indices = idx, lencomp = lfd)
+# Plot data overview
+taf.png("data_overview")
+ss3plot_data(catch = catch, indices = idx, agecomp = afd, lencomp = lfd)
 dev.off()
 
-# Discover length fleets from the native composition object.
-length_fleets <- names(lfd)
-# r4ss stores marginal age compositions separately from conditional age-at-length.
-age_available <- isTRUE(has_age_data) && is.data.frame(model$agedbase) &&
-  nrow(model$agedbase) > 0L
-age_ids <- if (age_available) sort(unique(as.integer(as.character(model$agedbase$Fleet)))) else integer(0)
+# Extract fleet names from composition data
+len_fleets <- names(lfd)
+age_ids <- if (age_available) {  # age comps separate from cond age-at-length
+             sort(unique(as.integer(as.character(model$agedbase$Fleet))))
+           } else {
+             integer(0)
+           }
 age_fleets <- model$FleetNames[age_ids]
 
 if (is.null(composition_fleets)) {
-  len_plot_fleets <- length_fleets
+  len_plot_fleets <- len_fleets
   age_plot_fleets <- age_ids
 } else {
-  unknown <- setdiff(composition_fleets, union(model$FleetNames, length_fleets))
+  unknown <- setdiff(composition_fleets, union(model$FleetNames, len_fleets))
   if (length(unknown)) stop("Unknown fleet name(s): ", paste(unknown, collapse = ", "))
-  len_plot_fleets <- intersect(length_fleets, composition_fleets)
+  len_plot_fleets <- intersect(len_fleets, composition_fleets)
   age_plot_fleets <- age_ids[age_fleets %in% composition_fleets]
 }
 stopifnot(all(len_plot_fleets %in% names(lfx)))
-length_fleets  # available length composition fleets
+len_fleets  # available length composition fleets
 len_plot_fleets  # selected length composition fleets
 if (has_age_data) age_fleets
 
-
-## ----catch, fig.height = 4----------------------------------------------------------------
+# Plot catch data
+taf.png("catch")
 ss3plot_catch(catch)
+dev.off()
+if (!is.null(afd)) {
+  taf.png("nsamp_age")
+  print(ss3plot_nsamp(afd))
+  dev.off()
+}
+if (!is.null(lfd)) {
+  taf.png("nsamp_len")
+  print(ss3plot_nsamp(lfd))
+  dev.off()
+}
 
-
-## ----nsamp, fig.height = 4----------------------------------------------------------------
-ss3plot_nsamp(lfd)
-
-
-## ----lhpar--------------------------------------------------------------------------------
+# Life history parameters
 lh <- ss3_lhpar(model)
 lh
 
-
-## ----growth, fig.height = 4.5-------------------------------------------------------------
+# Growth curve
+taf.png("growth_model")
 ss3plot_growth(model, lfd = lfd)
+dev.off()
+taf.png("growth_lifehist")
 ss3plot_growth(lh, maxage = model$accuage)
+dev.off()
 
-
-## ----sel, fig.height = 4------------------------------------------------------------------
-ss3plot_sel(ss3_sel(model))
+# Selectivities
+if (class(try(ss3_sel(model))) != "try-error") {
+  taf.png("sel_len")
+  ss3plot_sel(ss3_sel(model))
+}
+taf.png("sel_age")
 ss3plot_sel(ss3_sel(model, "age"))
-
+dev.off()
 
 ## ----sr, fig.height = 4-------------------------------------------------------------------
 ss3plot_sr(model)
