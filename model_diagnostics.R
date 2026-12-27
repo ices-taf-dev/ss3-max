@@ -41,20 +41,20 @@ ss3plot_data(catch = catch, indices = idx, agecomp = afd, lencomp = lfd)
 dev.off()
 
 # Extract fleet names from composition data
-len_fleets <- names(lfd)
 age_ids <- if (age_available) {  # age comps separate from cond age-at-length
              sort(unique(as.integer(as.character(model$agedbase$Fleet))))
            } else {
              integer(0)
            }
 age_fleets <- model$FleetNames[age_ids]
-
+len_fleets <- names(lfd)
 if (is.null(composition_fleets)) {
   len_plot_fleets <- len_fleets
   age_plot_fleets <- age_ids
 } else {
   unknown <- setdiff(composition_fleets, union(model$FleetNames, len_fleets))
-  if (length(unknown)) stop("Unknown fleet name(s): ", paste(unknown, collapse = ", "))
+  if (length(unknown))
+    stop("Unknown fleet name(s): ", paste(unknown, collapse = ", "))
   len_plot_fleets <- intersect(len_fleets, composition_fleets)
   age_plot_fleets <- age_ids[age_fleets %in% composition_fleets]
 }
@@ -80,7 +80,7 @@ if (!is.null(lfd)) {
 
 # Life history parameters
 lh <- ss3_lhpar(model)
-lh
+print.simple.list(lh)
 
 # Growth curve
 taf.png("growth_model")
@@ -91,174 +91,160 @@ ss3plot_growth(lh, maxage = model$accuage)
 dev.off()
 
 # Selectivities
-if (class(try(ss3_sel(model))) != "try-error") {
-  taf.png("sel_len")
-  ss3plot_sel(ss3_sel(model))
-}
 taf.png("sel_age")
 ss3plot_sel(ss3_sel(model, "age"))
 dev.off()
-
-## ----sr, fig.height = 4-------------------------------------------------------------------
-ss3plot_sr(model)
-ss3plot_sr(model, type = "devs")
-
-
-## ----idx-fit, fig.height = 4--------------------------------------------------------------
-ss3plot_indices(idx, fit = ss3_indices(model, what = "exp"))
-
-
-## ----len-pooled, fig.height = 4.5---------------------------------------------------------
-if (length(len_plot_fleets)) {
-  ss3plot_comps(lfd[len_plot_fleets], fit = lfx[len_plot_fleets])
-} else {
-  cat("No length-composition fleets selected.\n")
+if (!inherits(try(ss3_sel(model, "len"), silent = TRUE), "try-error")) {
+  taf.png("sel_len")
+  ss3plot_sel(ss3_sel(model, "len"))
 }
 
+# Stock recruitment
+taf.png("sr")
+ss3plot_sr(model)
+dev.off()
+taf.png("sr_devs")
+ss3plot_sr(model, type = "devs")
+dev.off()
 
-## ----len-annual, fig.height = 9, results = "asis"-----------------------------------------
+# Indices
+taf.png("indices")
+ss3plot_indices(idx, fit = ss3_indices(model, what = "exp"))
+dev.off()
+
+# Composition fit, pooled
+if (length(age_plot_fleets) > 0) {
+  taf.png("comps_age_pooled")
+  ss3plot_comps(afd[age_plot_fleets], fit = afx[age_plot_fleets])
+}
+if (length(len_plot_fleets) > 0) {
+  taf.png("comps_len_pooled")
+  ss3plot_comps(lfd[len_plot_fleets], fit = lfx[len_plot_fleets])
+}
+
+# Composition fit
+for (fleet in age_plot_fleets) {
+  cat("\n\n### ", fleet, "\n\n", sep = "")
+  taf.png(paste0("comps_age_", fleet))
+  print(ss3plot_comps(afd[fleet], fit = afx[fleet], type = "annual"))
+  dev.off()
+  cat("\n\n")
+}
 for (fleet in len_plot_fleets) {
   cat("\n\n### ", fleet, "\n\n", sep = "")
+  taf.png(paste0("comps_len_", fleet))
   print(ss3plot_comps(lfd[fleet], fit = lfx[fleet], type = "annual"))
+  dev.off()
   cat("\n\n")
 }
 
-
-## ----len-mean, fig.height = 4.5-----------------------------------------------------------
+## ----len-mean, fig.height = 4.5-----------------------------------------------
 if (length(len_plot_fleets)) {
   ss3plot_comps(lfd[len_plot_fleets], fit = lfx[len_plot_fleets], type = "mean")
 }
 
-
-## ----ridges, fig.height = 7, results = "asis"---------------------------------------------
+## ----ridges, fig.height = 7, results = "asis"---------------------------------
 for (fleet in len_plot_fleets) {
   cat("\n\n### ", fleet, " — all years\n\n", sep = "")
   print(ss3plot_ridges(lfd[fleet], fit = lfx[fleet], type = "both", lhpar = lh))
   cat("\n\n")
 }
 
-
-## ----ridges-last5, fig.height = 6, results = "asis"---------------------------------------
+## ----ridges-last5, fig.height = 6, results = "asis"---------------------------
 ey <- model$endyr
 for (fleet in len_plot_fleets) {
   cat("\n\n### ", fleet, " — last five assessment years\n\n", sep = "")
   observed <- lfd[[fleet]]
-  # A year is usable if the native observed FLQuant has positive composition data.
+  # A year is usable if native observed FLQuant has positive composition data
   observed_years <- as.integer(dimnames(observed)$year)[
     apply(as.array(observed), 2, function(z) any(is.finite(z) & z > 0))
   ]
   years <- intersect((ey - 4):ey, observed_years)
   if (length(years)) {
-    print(ss3plot_ridges(lfd[fleet], fit = lfx[fleet], type = "both", lhpar = lh,
-                         years = years, cohort_by = 1))
+    print(ss3plot_ridges(lfd[fleet], fit = lfx[fleet], type = "both",
+                         lhpar = lh, years = years, cohort_by = 1))
   } else {
     cat("No observed length compositions in the last five assessment years.\n")
   }
   cat("\n\n")
 }
 
-
-
-
-## ----sexratio, fig.height = 4, eval = FALSE-----------------------------------------------
+## ----sexratio, fig.height = 4, eval = FALSE-----------------------------------
 # ss3plot_sexratio(lfd, fit = lfx)
 # ss3plot_sexratio(lfd, fit = lfx, type = "year")
 
-
-## ----runs---------------------------------------------------------------------------------
+## ----runs---------------------------------------------------------------------
 ss3_runs(model)                    # indices
 ss3_runs(model, quant = "len")     # mean length
 if (age_available) ss3_runs(model, quant = "age")  # mean age
 
-
-## ----runs-plot, fig.height = 4------------------------------------------------------------
+## ----runs-plot, fig.height = 4------------------------------------------------
 ss3plot_runs(model)
 ss3plot_runs(model, quant = "len")
 if (age_available) print(ss3plot_runs(model, quant = "age"))
 
-
-## ----jres, fig.height = 4-----------------------------------------------------------------
+## ----jres, fig.height = 4-----------------------------------------------------
 ires <- ss3_iresid(model)
 ss3plot_jres(ires)
 
-
-## ----osa, fig.height = 6------------------------------------------------------------------
+## ----osa, fig.height = 6------------------------------------------------------
 r <- ss3_resid(model)
 ss3plot_resid(r, lhpar = lh, test = TRUE)
 
-
-## ----osa-qq, fig.height = 4---------------------------------------------------------------
+## ----osa-qq, fig.height = 4---------------------------------------------------
 ss3plot_resid(r, type = "qq")
 
-
-## ----francis, fig.height = 4--------------------------------------------------------------
+## ----francis, fig.height = 4--------------------------------------------------
 fr <- ss3_francis(model)
 fr
 ss3plot_francis(fr)
 
-
-## ----retro, fig.height = 6----------------------------------------------------------------
+## ----retro, fig.height = 6----------------------------------------------------
 rt <- ss3_retro(retroModels)
 ss3_mohn(rt, c("SSB", "F", "B/Btgt", "F/Ftgt"))
 ss3plot_retro(rt, type = c("SSB", "F", "B/Btgt", "F/Ftgt"), ci = 0.95)
 
-
-## ----hindcast, fig.height = 4-------------------------------------------------------------
+## ----hindcast, fig.height = 4-------------------------------------------------
 hc <- ss3_hindcast(retroModels)
 hc$mase
 ss3plot_hcxval(hc, ncol=3)
 
-
-## ----hindcast-len, fig.height = 4---------------------------------------------------------
+## ----hindcast-len, fig.height = 4---------------------------------------------
 hcl <- ss3_hindcast(retroModels, quant = "len")
 hcl$mase
 ss3plot_hcxval(hcl)
 
-
-
-
-## ----stk----------------------------------------------------------------------------------
+## ----stk----------------------------------------------------------------------
 stk <- ss3stk(model, output = "iters", iters = 1000)
 stk@refpts
 
-
-## ----trj, fig.height = 6------------------------------------------------------------------
+## ----trj, fig.height = 6------------------------------------------------------
 ss3plot_trj(stk)
 
-
-## ----kobe, fig.height = 5, fig.width = 6.5------------------------------------------------
+## ----kobe, fig.height = 5, fig.width = 6.5------------------------------------
 ss3plot_kobe(stk)
 
-
-## ----summary, fig.height = 9, fig.width = 10----------------------------------------------
+## ----summary, fig.height = 9, fig.width = 10----------------------------------
 ss3plot(model, iters = 1000, lag = 1)
 
-
-## ----production, fig.height = 4.5---------------------------------------------------------
+## ----production, fig.height = 4.5---------------------------------------------
 ss3plot_production(ss3stk(model))
 
-
-## ----fa, fig.height = 4-------------------------------------------------------------------
+## ----fa, fig.height = 4-------------------------------------------------------
 ss3plot_fa(ss3_fa(model))
 ss3plot_partialF(ss3_partialF(model))
 
-
-## ----impact, fig.height = 4---------------------------------------------------------------
+## ----impact, fig.height = 4---------------------------------------------------
 imp <- ss3_impact(model)
 ss3plot_impact(imp)
 
-
-## ----impact-check-------------------------------------------------------------------------
+## ----impact-check-------------------------------------------------------------
 head(imp$check)
 tail(imp$check)
 
-
-## ----mvln, fig.height = 6-----------------------------------------------------------------
+## ----mvln, fig.height = 6-----------------------------------------------------
 mv <- ss3mvln(model, mc = 1000)
 ss3plot_flqs(mv$flqs, worms = 5)
 
-
-## ----flicc, eval=FALSE--------------------------------------------------------------------
+## ----flicc, eval=FALSE--------------------------------------------------------
 # inp <- ss2flicc(model)
-# names(inp)
-
